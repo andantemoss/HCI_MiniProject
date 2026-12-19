@@ -1,0 +1,4 @@
+Identify difficult characters, idioms, with their pinyin and meanings. 
+Do not translate the whole text.
+
+{{TEXT}}

@@ -1,0 +1,5 @@
+Define "{{WORD}}" concisely
+
+- **Pinyin**: [Pinyin with tone marks]
+- **Definition**: English meaning
+- **Example**: Example sentence of how the word is used in Chinese (with english equivalent)

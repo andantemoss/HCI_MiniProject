@@ -1,0 +1,4 @@
+Translate any English words in the email draft above into appropriate Chinese matching a tone {{TONE}}.
+Fix any grammar or syntax errors. Keep the parts in Chinese intact, and reply directly. You do not need to explain.
+
+{{DRAFT}}

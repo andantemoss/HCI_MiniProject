@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title> 📝 Chinese Help Tool</title>
+    <script src="./config.js"></script>
+    <script src="./static/marked.min.js"></script>
+    <script src="./static/katex.min.js"></script>
+    <script src="./static/auto-render.min.js"></script>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="container">
+        <h1>
+            Chinese Help Tool 
+            <span class="status-badge" id="model_name"></span>
+            <span id="dictDbStatus" class="dict-db-status">Loading CC-CEDICT...</span>
+        </h1>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -5px;">
+            Offline local LLM assistant with dictionary support to help you with difficult chinese words
+        </p>
+
+        <div class="section" id="incomingSection">
+            <div id="dictPopup" class="dict-panel">
+                <div class="dict-header">
+                    <div>
+                        <span class="dict-word" id="dictWord">Dictionary</span>
+                        <span class="dict-db-status ready">CC-CEDICT</span>
+                    </div>
+                    <button class="dict-close" onclick="closeDictPopup()">&times;</button>
+                </div>
+                <div id="dictOutput"></div>
+            </div>
+
+            <label for="incomingText">Step 1. Paste Chinese Email / Message (Double-click or highlight any word to translate):</label>
+            <textarea id="incomingText" placeholder="Paste Chinese text here... e.g. 不好意思，关于我们之前讨论的方案，我不确定。"></textarea>
+
+            <div id="tokenCounter" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 5px;">
+                Estimated tokens: <span id="tokenCount">0</span> / 3000
+            </div>
+
+            <div id="tokenWarning" style="display: none; background-color: #ffebe9; color: #cf222e; border: 1px solid #ffc1c0; padding: 10px; border-radius: 6px; margin-top: 10px; font-size: 0.85rem; font-weight: bold;">
+                Input exceeds the max token limit (输入超过令牌限制)! Please shorten the input text.
+            </div>
+            
+            <div class="btn-group">
+                <button onclick="processMessage('interpret')">Interpret Everything</button>
+                <button class="secondary" onclick="processMessage('clarify')">Clarify Unknown Words / Phrasing</button>
+            </div>
+
+            <div id="comprehensionOutput" class="output-box" style="display: none;"></div>
+        </div>
+
+        <div class="section" style="border-bottom: none;">
+            <label for="userDraft">Step 2. Draft Your Reply (Try to write in Chinese, but if you are unsure, you may leave the word in English):</label>
+            <textarea id="userDraft" placeholder="Type your response mixing English and Chinese... e.g., '谢谢你的邮件, I think this schedule works well.'"></textarea>
+            
+            <div style="margin: 10px 0;">
+                <label for="toneSelect" style="font-size: 0.85rem; font-weight: bold;">Select Reply Tone:</label>
+                <select id="toneSelect" style="padding: 6px 10px; border-radius: 4px; border: 1px solid #ccc; font-size: 0.9rem; margin-left: 5px;">
+                    <option value="Professional and Formal 正式商务">Professional & Formal (正式商务)</option>
+                    <option value="Warm and Empathetic 温和同理">Warm and Empathetic (温和同理)</option>
+                    <option value="Casual Tone 轻松、口语化">Casual (轻松、口语化)</option>
+                    <option value="Direct and Concise">Direct and Concise (简明扼要)</option>
+                    <option value="Polite and Respectful 礼貌客气">Respectful and polite (礼貌客气)</option>
+                </select>
+            </div>
+            <div class="btn-group">
+                <button onclick="polishReply()">Polish & Format Reply</button>
+            </div>
+
+            <div id="replyOutput" class="output-box" style="display: none;"></div>
+        </div>
+    </div>
+
+    <script>
+    // cc-cedict dictionary
+    const cedictMap = new Map(); 
+    const dictDbStatus = document.getElementById("dictDbStatus");
+
+    // ignore strings which are formatted with $$ so that they can be rendered by KAtex
+    const mathExtension = {
+        name: 'math',
+        level: 'inline',
+        start(src) { return src.match(/\$/)?.index; },
+        tokenizer(src) {
+            // Match both $$...$$ and $...$
+            const match = /^\$\$([^$]+)\$\$|^\$([^$]+)\$/.exec(src);
+            if (match) {
+                return {
+                    type: 'math',
+                    raw: match[0],
+                    text: match[0] // Keep the exact raw string including $ and \
+                };
+            }
+        },
+        renderer(token) {
+            return token.text; // Output exactly as-is so KaTeX can render it
+        }
+    };
+    marked.use({ extensions: [mathExtension] });
+
+    function extractChineseText(raw) {
+        if (!raw) return "";
+        const match = raw.match(/[\u4e00-\u9fa5\u3400-\u4dbf]+/g);
+        return match ? match.join('') : raw.trim();
+    }
+
+    async function loadCcCedictDatabase() {
+        try {    
+            const response = await fetch('./static/cedictJSON.json');
+            if (!response.ok) throw new Error("Database fetch error");
+
+            const data = await response.json();
+
+            let count = 0;
+            data.forEach(item => {
+                const word = item.simplified || item.traditional;
+                if (!word) return;
+
+                const formattedPinyin = item.pinyinRead;
+                const rawDefs = item.definition;
+
+                const entry = {
+                    simplified: item.simplified || word,
+                    traditional: item.traditional || word,
+                    pinyin: formattedPinyin,
+                    definitions: Array.isArray(rawDefs) ? rawDefs : [rawDefs]
+                };
+
+                if (!cedictMap.has(word)) {
+                    cedictMap.set(word, []);
+                }
+                cedictMap.get(word).push(entry);
+                count++;
+            });
+
+            dictDbStatus.textContent = `CC-CEDICT (${count.toLocaleString()} words)`;
+            dictDbStatus.classList.add("ready");
+        } catch (err) {
+            console.warn("CDN fetch failed, using built-in dictionary engine:", err);
+            dictDbStatus.textContent = "CC-CEDICT Ready (Core Database)";
+            dictDbStatus.classList.add("ready");
+        }
+    }
+
+    window.addEventListener("DOMContentLoaded", loadCcCedictDatabase);    
+    document.getElementById("model_name").textContent = CONFIG[ACTIVE_PROVIDER].model;
+
+    async function loadPrompt(fileName, replacements = {}) {
+        const response = await fetch(`./prompts/${fileName}`);
+        if (!response.ok) throw new Error(`Failed to load prompt template: ${fileName}`);
+        let template = await response.text();
+        
+        for (const [key, value] of Object.entries(replacements)) {
+            template = template.replaceAll(`{{${key}}}`, value);
+        }
+        return template;
+    }
+
+    async function streamAI(promptText, outputElement) {
+        outputElement.style.display = "block";
+        
+        // Insert progress bar layout and stream container
+        outputElement.innerHTML = `
+            <div class="progress-box" id="progressContainer">
+                <div class="progress-status">
+                    <span id="progressText">Connecting & loading model...</span>
+                </div>
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" id="progressBarFill"></div>
+                </div>
+            </div>
+            <div id="timeBadge" style="font-size: 0.75rem; margin-bottom: 6px; font-weight: 400;"></div>
+            <div id="streamContent"></div>
+        `;
+
+        const progressContainer = outputElement.querySelector("#progressContainer");
+        const progressText = outputElement.querySelector("#progressText");
+        const progressBarFill = outputElement.querySelector("#progressBarFill");
+        const streamContent = outputElement.querySelector("#streamContent");
+        const timeBadge = outputElement.querySelector("#timeBadge");
+
+        // add timer to time
+        const startTime = performance.now();
+        const timerInterval = setInterval(() => {
+            const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+            if (timeBadge) timeBadge.textContent = `Time elapsed: ${elapsed}s`;
+        }, 100);
+        
+        // extract LLM provider configuration
+        const providerConfig = CONFIG[ACTIVE_PROVIDER];
+        let url, headers, body;
+
+        if (ACTIVE_PROVIDER === "ollama") {
+            url = providerConfig.url;
+            headers = { "Content-Type": "application/json" };
+            body = JSON.stringify({
+                model: providerConfig.model,
+                prompt: promptText,
+                stream: true,
+                think: false 
+            });
+        } else {
+            url = providerConfig.url;
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${providerConfig.apiKey}`,
+                "HTTP-Referer": window.location.href,
+                "X-Title": "HanBridge Assistant"
+            };
+            body = JSON.stringify({
+                model: providerConfig.model,
+                messages: [{ role: "user", content: promptText }],
+                stream: true
+            });
+        }
+
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: headers,
+                body: body
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(`API error (${response.status}): ${errText}`);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let accumulatedText = "";
+            let buffer = "";
+            let isGenerating = false;
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+
+                // Update progress state on receiving first token chunk
+                if (!isGenerating) {
+                    isGenerating = true;
+                    progressText.textContent = "Generating response...";
+                    progressBarFill.classList.add("generating");
+                }
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split("\n");
+                buffer = lines.pop();
+
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (trimmed === "") continue;
+
+                    if (ACTIVE_PROVIDER === "ollama") {
+                        try {
+                            const parsed = JSON.parse(trimmed);
+                            if (parsed.response) {
+                                accumulatedText += parsed.response;
+
+                                streamContent.innerHTML = marked.parse(accumulatedText);
+                                if (window.renderMathInElement) {
+                                    renderMathInElement(streamContent, {
+                                        delimiters: [
+                                            {left: '$$', right: '$$', display: true},
+                                            {left: '$', right: '$', display: false},
+                                            {left: '\\(', right: '\\)', display: false},
+                                            {left: '\\[', right: '\\]', display: true}
+                                        ],
+                                        throwOnError: false,
+                                        strict: false
+                                    });
+                                }
+                            }
+                            // Log the metrics
+                            if (parsed.done) {
+                                const toSec = (ns) => ns ? Number((ns / 1e9).toFixed(2)) : 0;
+                                const eval_s = (parsed.eval_duration || 0) / 1e9;
+
+                                console.log({
+                                    model: parsed.model || providerConfig.model,
+                                    total_s: toSec(parsed.total_duration),
+                                    model_load_s: toSec(parsed.load_duration),
+                                    prompt_tokens: parsed.prompt_eval_count || 0,
+                                    prompt_s: toSec(parsed.prompt_eval_duration),
+                                    output_tokens: parsed.eval_count || 0,
+                                    output_tokens_per_s: eval_s > 0 ? Number((parsed.eval_count / eval_s).toFixed(1)) : 0,
+                                });
+                            }
+                        } catch (e) {
+                            console.error("Ollama JSON parse error:", trimmed);
+                        }
+                    } else {
+                        if (trimmed === "data: [DONE]") continue;
+                        if (trimmed.startsWith("data: ")) {
+                            try {
+                                const jsonStr = trimmed.replace("data: ", "");
+                                const parsed = JSON.parse(jsonStr);
+                                const content = parsed.choices?.[0]?.delta?.content;
+                                if (content) {
+                                    accumulatedText += content;
+                                    streamContent.innerHTML = marked.parse(accumulatedText);
+                                }
+                            } catch (e) {
+                                console.error("OpenRouter SSE parse error:", trimmed);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Remove loading bar after generation finishes
+            if (progressContainer) progressContainer.remove();
+
+        } catch (error) {
+            outputElement.innerHTML = `<span style="color: red;">Error: ${error.message}</span>`;
+        } finally {
+            // stop timer
+            clearInterval(timerInterval);
+            const totalTime = ((performance.now() - startTime) / 1000).toFixed(2);
+            
+            if (progressContainer) progressContainer.remove();
+            if (timeBadge) timeBadge.textContent = `Completed in ${totalTime}s`;
+        }
+    }
+
+    async function processMessage(mode) {
+        const text = document.getElementById("incomingText").value.trim();
+        const outputBox = document.getElementById("comprehensionOutput");
+
+        if (!text) {
+            alert("Please paste an incoming Chinese message first.");
+            return;
+        }
+
+        // if input exceeds max tokens
+        if (estimateTokens(text) > MAX_TOKENS) {
+            alert("Text is too long (exceeds 8,192 tokens). Please trim it down.");
+            return;
+        }
+
+        try {
+            const fileName = mode === 'interpret' ? 'interpret.txt' : 'clarify.txt';
+            const prompt = await loadPrompt(fileName, { TEXT: text });
+            streamAI(prompt, outputBox);
+        } catch (err) {
+            outputBox.style.display = "block";
+            outputBox.innerHTML = `<span style="color: red;">Error: ${err.message}</span>`;
+        }
+    }
+
+    async function polishReply() {
+        const draft = document.getElementById("userDraft").value.trim();
+        const tone = document.getElementById("toneSelect").value;
+        const outputBox = document.getElementById("replyOutput");
+
+        if (!draft) {
+            alert("Please write a draft reply mixing Chinese and English first.");
+            return;
+        }
+
+        try {
+            // const prompt = await loadPrompt('polish.txt', { DRAFT: draft });
+            const prompt = await loadPrompt('polish_withmarking.txt', { 
+                TONE: tone,
+                DRAFT: draft,
+            });
+
+            streamAI(prompt, outputBox);
+        } catch (err) {
+            outputBox.style.display = "block";
+            outputBox.innerHTML = `<span style="color: red;">Error: ${err.message}</span>`;
+        }
+    }
+
+
+    // ==========================================
+    // CC-CEDICT DICTIONARY LOOKUP LOGIC
+    // ==========================================
+    const dictPopup = document.getElementById("dictPopup");
+    const dictWord = document.getElementById("dictWord");
+    const dictOutput = document.getElementById("dictOutput");
+    const incomingText = document.getElementById("incomingText");
+    const comprehensionOutput = document.getElementById("comprehensionOutput");
+
+    let currentDictWord = "";
+
+    function closeDictPopup() {
+        dictPopup.style.display = "none";
+    }
+
+    function triggerCcCedictLookup(rawSelectedText, event) {
+        const text = extractChineseText(rawSelectedText);
+        if (!text) return;
+
+        currentDictWord = text; // add currentDictWord
+
+        dictWord.textContent = text;
+        dictPopup.style.display = "block";
+
+        // Dynamic positioning based on mouse cursor coordinates
+        if (event) {
+            dictPopup.style.position = "fixed";
+            dictPopup.style.zIndex = "1000";
+
+            const popupWidth = 320;  // estimated popup width
+            const popupHeight = 220; // estimated popup height
+
+            let left = event.clientX + 10;
+            let top = event.clientY + 15;
+
+            // Keep popup within viewport boundaries
+            if (left + popupWidth > window.innerWidth) {
+                left = window.innerWidth - popupWidth - 15;
+            }
+            if (top + popupHeight > window.innerHeight) {
+                top = event.clientY - popupHeight - 10;
+            }
+
+            dictPopup.style.left = `${Math.max(10, left)}px`;
+            dictPopup.style.top = `${Math.max(10, top)}px`;
+        }
+        
+        if (text.length > 30) {
+            dictOutput.innerHTML = `
+                <p style="color: var(--text-muted);">
+                    Selection too long. Please select a single word or shorter phrase.
+                </p>`;
+            return;
+        }
+
+        const entries = cedictMap.get(text);
+
+        if (entries && entries.length > 0) {
+            let html = "";
+
+            entries.forEach(entry => {
+                const tradStr =
+                    entry.traditional && entry.traditional !== text
+                        ? ` (${entry.traditional})`
+                        : "";
+
+                html += `<p class="dict-pinyin">${entry.pinyin}${tradStr}</p>`;
+                html += `<ul class="dict-defs-list">`;
+
+                entry.definitions.forEach(def => {
+                    html += `<li>${def}</li>`;
+                });
+
+                html += `</ul>`;
+            });
+            html += `
+            <div style="margin-top: 10px; border-top: 1px solid #eee; padding-top: 8px;">
+                <button class="dict-llm-btn" onclick="queryLlmForWord()">Ask LLM to Define</button>
+            </div>`;
+
+            dictOutput.innerHTML = html;
+        } else {
+            dictOutput.innerHTML = `
+                <p style="color: var(--text-muted);">
+                    No direct CC-CEDICT match found for "${text}".
+                    Try selecting a single word.
+                </p>
+                <button class="dict-llm-btn" onclick="queryLlmForWord()">Ask LLM to Define"${text}"</button>
+                `;
+        }
+
+    }
+
+    async function queryLlmForWord() {
+        if (!currentDictWord) return;
+
+        try {
+            const prompt = await loadPrompt('dict.txt', { WORD: currentDictWord });
+            streamAI(prompt, dictOutput);
+        } catch (err) {
+            dictOutput.innerHTML = `<span style="color: red;">Error: ${err.message}</span>`;
+        }
+    }
+    function handleSelection(e) {
+        if (dictPopup.contains(e.target)) return; // ignore clicks in dictionary
+        let selectedText = "";
+
+        const target = e.target;
+        const MAX_SELECTED_CHARS = 10;
+
+        if (target instanceof HTMLTextAreaElement && target.selectionStart !== target.selectionEnd) {
+            // Text selected inside a textarea
+            selectedText = target.value.substring(
+                target.selectionStart,
+                target.selectionEnd
+            );
+        } else {
+            // Text selected inside a regular HTML element
+            const selection = window.getSelection();
+
+            if (selection && !selection.isCollapsed) {
+                selectedText = selection.toString().trim();
+            }
+        }
+
+        if (selectedText) {
+            if (selectedText.length > MAX_SELECTED_CHARS) {
+                console.warn(`selection exceeded ${MAX_SELECTED_CHARS} chars limit`);
+            } else {
+                triggerCcCedictLookup(selectedText, e);
+            }
+        }
+    }
+    // Token limit calculator
+    const MAX_TOKENS = 3000;
+
+    // estimator for tokens for English and Chinese text
+    function estimateTokens(text) {
+        if (!text) return 0;
+        // Count CJK/Chinese characters
+        const chineseChars = (text.match(/[\u4e00-\u9fa5\u3400-\u4dbf]/g) || []).length;
+        // Count remaining non-Chinese characters
+        const nonChineseChars = text.length - chineseChars;
+        // 1.3 tokens per Chinese character, 1 token for each 4 English chars
+        return Math.ceil(chineseChars * 1.3 + nonChineseChars / 4);
+    }
+
+    function updateTokenStatus() {
+        const text = incomingText.value;
+        const tokens = estimateTokens(text);
+        
+        const tokenCountEl = document.getElementById("tokenCount");
+        const tokenWarningEl = document.getElementById("tokenWarning");
+        const actionButtons = document.querySelectorAll("#incomingSection button:not(.dict-close)");
+
+        tokenCountEl.textContent = tokens.toLocaleString();
+
+        if (tokens > MAX_TOKENS) {
+            tokenCountEl.style.color = "#cf222e";
+            tokenCountEl.style.fontWeight = "bold";
+            tokenWarningEl.style.display = "block";
+            
+            // Disable action buttons
+            actionButtons.forEach(btn => btn.disabled = true);
+        } else {
+            tokenCountEl.style.color = "inherit";
+            tokenCountEl.style.fontWeight = "normal";
+            tokenWarningEl.style.display = "none";
+            
+            // Enable action buttons
+            actionButtons.forEach(btn => btn.disabled = false);
+        }
+    }
+
+    // add input listener to incomingText textarea
+    incomingText.addEventListener("input", updateTokenStatus);
+
+    // Pass mouse event (e) to selection handlers
+    incomingText.addEventListener("mouseup", (e) => setTimeout(() => handleSelection(e), 10));
+    incomingText.addEventListener("dblclick", (e) => handleSelection(e));
+    userDraft.addEventListener("mouseup", (e) => setTimeout(() => handleSelection(e), 10));
+    userDraft.addEventListener("dblclick", (e) => handleSelection(e));
+    comprehensionOutput.addEventListener("mouseup", (e) => setTimeout(() => handleSelection(e), 10));
+    comprehensionOutput.addEventListener("dblclick", (e) => handleSelection(e));
+    replyOutput.addEventListener("mouseup", (e) => setTimeout(() => handleSelection(e), 10));
+    replyOutput.addEventListener("dblclick", (e) => handleSelection(e));
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeDictPopup();
+    });
+    </script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+Give short Executive Summary in English. 
+State what the email sender wants and any deadline or action required
+Do NOT write a reply for the user
+
+{{TEXT}}

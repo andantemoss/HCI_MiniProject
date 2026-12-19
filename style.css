@@ -1,0 +1,246 @@
+:root {
+    --bg-color: #f8fafc;
+    --card-bg: #ffffff;
+    --primary: #238c3a;
+    --primary-hover: #409f5d;
+    --text-main: #1e293b;
+    --text-muted: #64748b;
+    --border: #e2e8f0;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background-color: var(--bg-color);
+    color: var(--text-main);
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    justify-content: center;
+}
+
+.container {
+    width: 85%;
+    /* max-width: 1000px; */
+    background: var(--card-bg);
+    padding: 30px;
+    border-radius: 12px;
+    box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+}
+
+h1 {
+    font-size: 1.5rem;
+    margin-top: 0;
+    color: var(--primary);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.status-badge {
+    font-size: 0.75rem;
+    background: #dcfce7;
+    color: #165565;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+.dict-db-status {
+    font-size: 0.75rem;
+    background: #fef3c7;
+    color: #92400e;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+    margin-left: 6px;
+}
+
+.dict-db-status.ready {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.section {
+    position: relative;
+    margin-bottom: 24px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+}
+
+label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 8px;
+    font-size: 0.9rem;
+}
+
+textarea {
+    width: 100%;
+    height: 250px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 1.15rem;
+    resize: vertical;
+    box-sizing: border-box;
+    background: #fdfdfd;
+}
+
+textarea:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.btn-group {
+    display: flex;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+button {
+    background-color: var(--primary);
+    color: white;
+    border: none;
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.9rem;
+    transition: background 0.5s;
+}
+
+button:hover {
+    background-color: var(--primary-hover);
+}
+
+button.secondary {
+    background-color: #e2e8f0;
+    color: var(--text-main);
+}
+
+button.secondary:hover {
+    background-color: #cbd5e1;
+}
+
+/* Output box styled for Markdown elements */
+.output-box {
+    background: #f1f5f9;
+    border-left: 4px solid var(--primary);
+    padding: 15px;
+    border-radius: 0 8px 8px 0;
+    margin-top: 12px;
+    font-size: 1rem;
+    line-height: 1.6;
+}
+
+.output-box p { margin: 0 0 10px 0; }
+.output-box p:last-child { margin-bottom: 0; }
+.output-box ul, .output-box ol { margin: 0 0 10px 20px; padding: 0; }
+.output-box li { margin-bottom: 4px; }
+.output-box code { background: #e2e8f0; padding: 2px 5px; border-radius: 4px; font-size: 0.85rem; }
+
+/* LOADING & PROGRESS BAR STYLES */
+.progress-box {
+    margin-bottom: 12px;
+}
+
+.progress-status {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+}
+
+.progress-bar-bg {
+    width: 100%;
+    height: 6px;
+    background-color: #cbd5e1;
+    border-radius: 999px;
+    overflow: hidden;
+    position: relative;
+}
+
+.progress-bar-fill {
+    height: 100%;
+    width: 35%;
+    background-color: var(--primary);
+    border-radius: 999px;
+    position: absolute;
+    animation: pulse-slide 1.2s infinite ease-in-out;
+    transition: width 0.3s ease;
+}
+
+.progress-bar-fill.generating {
+    width: 100%;
+    position: relative;
+    animation: stripe-move 1s linear infinite;
+    background-image: linear-gradient(
+        45deg,
+        rgba(255, 255, 255, 0.3) 25%,
+        transparent 25%,
+        transparent 50%,
+        rgba(255, 255, 255, 0.3) 50%,
+        rgba(255, 255, 255, 0.3) 75%,
+        transparent 75%,
+        transparent
+    );
+    background-size: 1rem 1rem;
+}
+
+@keyframes pulse-slide {
+    0% { left: -35%; }
+    100% { left: 100%; }
+}
+
+@keyframes stripe-move {
+    0% { background-position: 1rem 0; }
+    100% { background-position: 0 0; }
+}
+
+/* FLOATING DICTIONARY POPUP STYLES */
+.dict-panel {
+    display: none;
+    margin-top: 12px;
+    background: #ffffff;
+    border: 1.5px solid var(--primary);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    max-height: 260px;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.dict-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+}
+
+.dict-word {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--primary);
+}
+
+.dict-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+}
+
+.dict-pinyin { color: #267b60; font-weight: 600; font-size: 0.95rem; }
+.dict-defs-list { margin: 6px 0 0 18px; padding: 0; }
+.dict-defs-list li { margin-bottom: 3px; color: var(--text-main); }
